@@ -1,6 +1,6 @@
-# Camping BLE Protocols
+# BLE Protocols
 
-Platform-independent BLE protocol notes for camping equipment. The documents give developers the GATT profiles, byte layouts, and evidence needed to build independent clients in Swift, Python, or other languages.
+Platform-independent BLE protocol notes for lanterns, refrigerators and hot water mats. The documents give developers the GATT profiles, byte layouts, and evidence needed to build independent clients in Swift, Python, or other languages.
 
 This unofficial project is maintained independently of the equipment manufacturers.
 

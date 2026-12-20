@@ -1,13 +1,13 @@
 # Navien Mate EQM552 verification notes
 
-The [protocol document](../protocols/navien-eqm552.md) describes the GATT path and status fields. This record separates manufacturer-app observations from independent-client results. All observations below are from one previously registered dual-zone unit on 2026-12-19.
+The [protocol document](../protocols/navien-eqm552.md) describes the GATT path and status fields. This record separates manufacturer-app observations from independent-client results. The initial observations on 2026-12-19 and subsequent control trials cover the same previously registered dual-zone unit.
 
 ## Model verification
 
 | Test path | Verified on hardware | Outstanding checks |
 | --- | --- | --- |
 | Manufacturer's app | Status during refill, left/right temperatures and setpoints, individual standby, overall power and right standby restoration | Other firmware, cold start after mains removal, left standby restoration and mode-specific fields |
-| Independent Android client | Startup and sustained status reception with sufficient water and overall power OFF | Independent power, temperature and mode control remain untested |
+| Independent Android client | Startup, sustained status reception, power changes, individual temperature and standby changes, short sleep and shutdown trials | Long runs, expiry and compatibility with other units |
 
 **Verified** refers to direct observations on this unit. **Likely** indicates an interpretation supported by multiple observations. **Hypothesis** marks a possible explanation. **Unknown** marks a question the available tests cannot resolve.
 
@@ -70,9 +70,18 @@ This separate trial compared the app display with received status. It did not ca
 
 All 187 status frames in the trial passed checksum validation. Starting with the first ON notification after restart, all 25 ON frames retained right standby and both numeric targets. The app showed the same standby state. The trial ended with overall power OFF.
 
+## Follow-up control trials
+
+- **Later Android release build.** Two connections ended with controller timeout 0x08 at 31.205 and 31.195 seconds despite HIGH priority requests. In both, the interval remained at 12.5 ms, latency changed from 0 to 4 and supervision timeout from 5000 to 150 ms. The disconnect followed 161 and 158 ms later. A third link stayed connected for at least 87 seconds with the same final parameters and the phone reported near the mat. Another GATT client was registered during all three sessions. Distance and radio conditions were not controlled. Causation remains unknown.
+- **Verified on one unit.** The independent diagnostic client switched power off and on in separate supervised runs. The operator confirmed the physical transitions. Individual 28–29 °C changes, standby and return on each side were tested with the opposite side at 28 °C. A notification reports the selected temperature separately from the current reading.
+- **Short trials.** The development app registered and cancelled a 4-hour shutdown and started and stopped sleep with 5 hours on the left and 6 hours on the right. The selected times were not allowed to elapse.
+- **Release client on the same unit.** Short trials included 29–30 °C setpoint changes, standby and return to 28 °C on each side, panel lock and unlock, sleep start and stop (left 5 hours, right 6 hours), and registering and cancelling a 4-hour shutdown. A separate cancellation of a 3-hour scheduled start at 30 °C left the mat powered on. The operator confirmed the transition, switched it off and verified that no reservation remained.
+- **Unexpected power transition.** Manufacturer-app captures at 3 and 12 hours with a 30 °C scheduled start showed a power-on indication in the cancellation request. Immediate power-on was observed after cancellation. The cause and manufacturer intent are unknown. Warn before cancellation and verify actual power separately afterwards.
+- **Unknown.** Registration on a new device, the full overnight temperature curve and expiry of each timer have not been validated. Do not reuse a startup exchange across units.
+
 ## Open questions and publication scope
 
 - Verify the opposite standby restoration case and whether behavior differs by firmware. Sensor freshness during standby, B06, B09 and the remaining mode fields are unresolved.
-- Establish how lock, scheduling, sleep mode and warnings are represented before considering independent control. The independent OFF test remains a proposal. An ambiguous state, invalid frame or lost connection must stop the trial. Never infer success from an ATT response or automatically repeat an uncertain command.
+- Verify interactions between lock, scheduling, sleep and warnings before extending control to other states. An ambiguous state, invalid frame or lost connection must stop the trial. Never infer success from an ATT response or automatically repeat an uncertain command.
 - For future observations, record the date, model, evidence source, starting state, sample count and remaining uncertainty. Keep separate trials distinct when comparing firmware or clients.
 - Evidence comes from local, device-filtered ATT observations, app status logs, display comparisons and independent-client measurements. The public record omits addresses, unit identifiers, registration material, startup payloads, validation values and raw logs. The only complete frame in the [protocol document](../protocols/navien-eqm552.md#synthetic-decoder-example) is synthetic.

@@ -1,6 +1,6 @@
 # Navien Mate EQM552 BLE protocol
 
-These unofficial notes describe one dual-zone hot water mat previously registered in the manufacturer's app. An independent client received status with the mat switched off. Only the manufacturer's app performed the power changes described here. See the [verification notes](../research/navien-eqm552.md) for session counts, timing and open questions.
+These unofficial notes describe one dual-zone hot water mat previously registered in the manufacturer's app. An independent client received status with the mat switched off. The original power traces below came from the manufacturer's app. Later independent trials on the same unit confirmed power transitions and zone changes. See the [verification notes](../research/navien-eqm552.md) for session counts, timing and open questions.
 
 ## GATT profile
 
@@ -23,7 +23,7 @@ The independent client requested Android `CONNECTION_PRIORITY_HIGH` on connectio
 
 It is **likely** that the startup exchange matters for continued status delivery. Subscription alone ended after about five seconds on the tested links. The role of the startup request's B03–B07 is **unknown**. The bytes and validation material are private. Matching requests across two sessions on the same unit do not establish a universal request or a first-registration procedure.
 
-Here, *read-only* describes appliance operations. Establishing the session still required descriptor writes and the startup exchange. No independent power or temperature command was tested.
+In the original trials, *read-only* describes appliance operations. Establishing the session still required descriptor writes and the startup exchange. Later [control trials](../research/navien-eqm552.md#follow-up-control-trials) were separate.
 
 ## Status frame and checksum
 
@@ -33,17 +33,18 @@ Offsets B00–B19 are **decimal**, starting at the first byte of the characteris
 | --- | --- | --- |
 | B00–B01 | Status header `B2 00` | Verified |
 | B02–B03 | Normal ON `01 02`, OFF `06 00`, ON during a low-water warning `05 02` | Verified combinations. B03 alone does not distinguish warnings. |
+| B03, bit 2 (mask `04`) | Panel lock during ordinary operation. OFF changed from `00` to `04` and ON from `02` to `06`. | Verified on one unit. Keep the power and warning checks separate. |
 | B04 | Low water `30`, sufficient water `33` | Verified. Intermediate `32` likely indicates refilling. |
 | B05 | Neither zone in standby `02`, right in standby `03`, left in standby `04` | Verified during normal ON. `00` during OFF or warning leaves both zone states unknown. |
 | B06 | Varies independently of the two displayed temperatures | Unknown. An additional temperature sensor is a hypothesis. |
 | B07, B08 | Left and right current temperatures, respectively | Verified against the app during normal ON |
 | B09 | `23` during normal ON, `FE` during OFF, `00` during the warning | Function unknown |
 | B10, B11 | Left and right setpoints, respectively | Verified during normal ON. Standby retains a numeric value. |
-| B12–B15 | Each `FE` during observed ON states and `00` during OFF | Function unknown |
+| B12–B15 | Each `FE` during ordinary ON and `00` during ordinary OFF without timers | Mode-dependent. See below |
 | B16–B18 | `FE 11 04` in the compared status samples | Function unknown |
 | B19 | Low byte of the sum above | Verified |
 
-In the displayed range, each temperature byte represents whole degrees Celsius. Decode power and water first. For normal ON with sufficient water, use B05 to decide whether to display a setpoint or standby for each zone. OFF clears B10 and B11 to zero. A warning can repurpose these fields. In both cases, suppress the setpoints. The app did not establish that sensor readings remain live while off or in standby. Invalidate the displayed status on a bad frame, loss of notifications or disconnection.
+In the displayed range, each temperature byte represents whole degrees Celsius. Decode power and water first. For normal ON with sufficient water, use B05 to decide whether to display a setpoint or standby for each zone. Ordinary OFF without a schedule clears B10 and B11 to zero. A scheduled start reuses these fields. A warning can repurpose these fields. In both cases, suppress the setpoints. The app did not establish that sensor readings remain live while off or in standby. Invalidate the displayed status on a bad frame, loss of notifications or disconnection.
 
 ### Synthetic decoder example
 
@@ -54,6 +55,18 @@ B2 00 01 02 33 03 00 16 18 23 1D 1C FE FE FE FE FE 11 04 CE
 ```
 
 The checksum is `CE`. The mat reports normal ON and sufficient water. Current temperatures decode to 22 °C on the left and 24 °C on the right. The left target is 29 °C. B11 holds 28 °C, but B05 is `03`, so the right zone should display **standby**.
+
+## Scheduled states observed on one unit
+
+Treat offsets as zero-based and interpret the whole status frame before showing a mode. These observations describe incoming notifications.
+
+| State | Observed fields | Limits |
+| --- | --- | --- |
+| Scheduled start while OFF | B02 = `06`, B10 = `01`, B11 in hours, B15 in °C | 3 and 12 hours at 30 °C in manufacturer-app trials. Cancelling can immediately turn the unit on. |
+| Scheduled shutdown while running | B02 = `02`, B12 and B13 echoed the hour selection | A 4-hour selection was cancelled early. |
+| Sleep while running | B02 = `03`, B13 and B14 correspond to left and right hours, B15 = `01` | Short trials only. Countdown and completion remain unverified. |
+
+An hour field alone does not establish the remaining time after reconnection. A schedule disappearing does not establish that power is off.
 
 ## Manufacturer-app power observations
 

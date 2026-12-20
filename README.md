@@ -8,7 +8,7 @@ This unofficial project is maintained independently of the equipment manufacture
 | --- | --- | --- |
 | Khonsu E3500 lantern | [BLE protocol](protocols/khonsu-e3500.md) | Hardware observations and validated packet examples from one lantern |
 | Alpicool P15 and CarTour WD45 refrigerators | [BLE protocol](protocols/alpicool.md) · [Verification and sources](research/alpicool.md) | P15 manufacturer-app packet capture and hardware tests. WD45 hardware tests confirmed status queries, independent left/right setpoints, overall power, cooling mode, and battery protection. |
-| Navien Mate EQM552 hot water mat | [BLE protocol](protocols/navien-eqm552.md) · [Verification and sources](research/navien-eqm552.md) | Independent read-only connection on one mat. Manufacturer-app observations cover water level, dual-zone temperatures, standby restoration and power transitions. Independent control remains unverified. |
+| Navien Mate EQM552 hot water mat | [BLE protocol](protocols/navien-eqm552.md) · [Verification and sources](research/navien-eqm552.md) | One registered unit. Independent status reception, power, zone controls and short timer trials. Cancelling a scheduled start can turn the mat on immediately. |
 
 For the E3500, start by subscribing to notifications and sending the status query. The [packet example](protocols/khonsu-e3500.md#minimal-python-example) constructs that query without opening a Bluetooth connection.
 

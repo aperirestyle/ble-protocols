@@ -6,8 +6,8 @@ The [protocol document](../protocols/navien-eqm552.md) describes the GATT path a
 
 | Test path | Verified on hardware | Outstanding checks |
 | --- | --- | --- |
-| Manufacturer's app | Status during refill, left/right temperatures and setpoints, individual standby, overall power and right standby restoration | Other firmware, cold start after mains removal, left standby restoration and mode-specific fields |
-| Independent Android client | Startup, sustained status reception, power changes, individual temperature and standby changes, short sleep and shutdown trials | Long runs, expiry and compatibility with other units |
+| Manufacturer's app | Status during refill, left/right temperatures and setpoints, individual standby, overall power, right standby restoration, panel lock and short timer and sleep trials | Other firmware, cold start after mains removal, left standby restoration and timer expiry |
+| Independent Android client | Startup, sustained status reception, power changes, individual temperature and standby changes, panel lock and short sleep, scheduled start and shutdown trials | Long runs, expiry and compatibility with other units |
 
 **Verified** refers to direct observations on this unit. **Likely** indicates an interpretation supported by multiple observations. **Hypothesis** marks a possible explanation. **Unknown** marks a question the available tests cannot resolve.
 
@@ -73,15 +73,29 @@ All 187 status frames in the trial passed checksum validation. Starting with the
 ## Follow-up control trials
 
 - **Later Android release build.** Two connections ended with controller timeout 0x08 at 31.205 and 31.195 seconds despite HIGH priority requests. In both, the interval remained at 12.5 ms, latency changed from 0 to 4 and supervision timeout from 5000 to 150 ms. The disconnect followed 161 and 158 ms later. A third link stayed connected for at least 87 seconds with the same final parameters and the phone reported near the mat. Another GATT client was registered during all three sessions. Distance and radio conditions were not controlled. Causation remains unknown.
-- **Verified on one unit.** The independent diagnostic client switched power off and on in separate supervised runs. The operator confirmed the physical transitions. Individual 28–29 °C changes, standby and return on each side were tested with the opposite side at 28 °C. A notification reports the selected temperature separately from the current reading.
-- **Short trials.** The development app registered and cancelled a 4-hour shutdown and started and stopped sleep with 5 hours on the left and 6 hours on the right. The selected times were not allowed to elapse.
-- **Release client on the same unit.** Short trials included 29–30 °C setpoint changes, standby and return to 28 °C on each side, panel lock and unlock, sleep start and stop (left 5 hours, right 6 hours), and registering and cancelling a 4-hour shutdown. A separate cancellation of a 3-hour scheduled start at 30 °C left the mat powered on. The operator confirmed the transition, switched it off and verified that no reservation remained.
-- **Unexpected power transition.** Manufacturer-app captures at 3 and 12 hours with a 30 °C scheduled start showed a power-on indication in the cancellation request. Immediate power-on was observed after cancellation. The cause and manufacturer intent are unknown. Warn before cancellation and verify actual power separately afterwards.
-- **Unknown.** Registration on a new device, the full overnight temperature curve and expiry of each timer have not been validated. Do not reuse a startup exchange across units.
+- **Verified on one unit.** The independent diagnostic client switched power off and on in separate supervised runs. The operator confirmed the physical transitions. All eight zone changes succeeded in one connection. Each side went from 28 to 29 °C and back, then entered and left standby in a separate pair of steps. The opposite side stayed at 28 °C. GATT callbacks arrived in 19–75 ms, the first matching status in 80–940 ms and the second in 1,072–1,939 ms. These are observed delays on this unit.
+- **Panel lock.** The manufacturer app locked and unlocked the panel once while OFF and again while ON. The independent release client also confirmed lock and unlock during normal operation.
+- **Release client.** The operator changed each setpoint between 29 and 30 °C, put each zone in standby separately and restored it to 28 °C. Both zones in standby together remain unverified over BLE.
+
+## Timer verification
+
+The operator cancelled each timer or stopped sleep before expiry. Offline comparison reproduced all 20 bytes of each of the four manufacturer-app writes for shutdown registration, shutdown cancellation, sleep start and sleep stop. The [write fields](../protocols/navien-eqm552.md#timer-and-sleep-writes) describe the encoder. The offline column refers to **synthetic tests**, which cannot establish what the hardware accepts.
+
+| Function | Manufacturer app on one mat | Independent client on the same mat | Offline coverage |
+| --- | --- | --- | --- |
+| Scheduled start | 3 and 12 hours at 30 °C. The encoder matched all four recorded registration and cancellation writes. | The release client registered and cancelled a 3-hour start at 30 °C. The operator confirmed immediate ON, switched the mat off and verified no reservation remained. | Every integer delay from 3 to 12 hours. Delays of 4–11 hours have only synthetic coverage. |
+| Scheduled shutdown | Registered and cancelled 4 hours. Ordinary operation resumed. | Development and release clients registered and cancelled 4 hours. | Every integer delay from 3 to 12 hours. Only 4 hours was exercised on hardware. |
+| Sleep | Started with left 5 hours and right 6 hours at 30/30 °C. Stopping restored ordinary operation at 30/30 °C. | Development and release clients confirmed start and stop with the same durations. | All 36 left/right combinations from 5 to 10 hours per side. |
+
+### Power after cancelling a scheduled start
+
+In the manufacturer app's 3-hour trial, the mat was OFF and the scheduled start was still present just before cancellation. The app sent a write carrying the ON flag **58 ms** after the operator lifted their finger from the cancellation dialog. The next observed running state showed **28/28 °C**, although the reservation specified **30 °C**. No separate app power tap appeared between those events. The operator also reported immediate ON after cancelling the 12-hour reservation.
+
+The traces do not establish the manufacturer's intent or identify a software or firmware defect. A cancellation that reliably leaves the mat OFF remains unverified. The trials did not establish countdown behavior, actual timer expiry or the overnight temperature curve.
 
 ## Open questions and publication scope
 
-- Verify the opposite standby restoration case and whether behavior differs by firmware. Sensor freshness during standby, B06, B09 and the remaining mode fields are unresolved.
+- Verify left standby restoration after an overall OFF/ON cycle and whether behavior differs by firmware. Sensor freshness during standby, B06, B09 and the remaining mode fields are unresolved.
 - Verify interactions between lock, scheduling, sleep and warnings before extending control to other states. An ambiguous state, invalid frame or lost connection must stop the trial. Never infer success from an ATT response or automatically repeat an uncertain command.
 - For future observations, record the date, model, evidence source, starting state, sample count and remaining uncertainty. Keep separate trials distinct when comparing firmware or clients.
 - Evidence comes from local, device-filtered ATT observations, app status logs, display comparisons and independent-client measurements. The public record omits addresses, unit identifiers, registration material, startup payloads, validation values and raw logs. The only complete frame in the [protocol document](../protocols/navien-eqm552.md#synthetic-decoder-example) is synthetic.

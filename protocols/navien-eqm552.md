@@ -1,6 +1,6 @@
 # Navien Mate EQM552 BLE protocol
 
-These unofficial notes describe one dual-zone hot water mat previously registered in the manufacturer's app. An independent client received status with the mat switched off. The original power traces below came from the manufacturer's app. Later independent trials on the same unit confirmed power transitions and zone changes. See the [verification notes](../research/navien-eqm552.md) for session counts, timing and open questions.
+These unofficial notes describe one dual-zone hot water mat previously registered in the manufacturer's app. An independent client registered with the mat, restarted and reconnected without importing a file. It received status with the mat switched off. The original power traces below came from the manufacturer's app. Later independent trials on the same unit confirmed power transitions and zone changes. See the [verification notes](../research/navien-eqm552.md) for session counts, timing and open questions.
 
 ## GATT profile
 
@@ -17,13 +17,27 @@ The table covers the verified path. Discover handles by UUID on the current conn
 
 ## Session startup
 
-The independent client requested Android `CONNECTION_PRIORITY_HIGH` on connection, discovered the service, then enabled a801 and a802 notifications in that order. It waited for each descriptor write to complete. A single 20-byte startup request on a802 was followed by a 20-byte notification on a802 and an ATT write response. The notification can arrive first. The client required both before accepting a801 status.
+The independent client requested Android `CONNECTION_PRIORITY_HIGH` on connection, discovered the service, then enabled a801 and a802 notifications in that order. It waited for each descriptor write to complete. On an ordinary reconnect, a single 20-byte startup request on a802 was followed by a 20-byte notification on a802 and an ATT write response. The notification can arrive first. The client required both before accepting a801 status.
 
 **Verified** means observed on this unit. **Likely** marks an interpretation supported by comparisons. A **hypothesis** needs a distinguishing test. **Unknown** means the evidence does not establish a role.
 
-It is **likely** that the startup exchange matters for continued status delivery. Subscription alone ended after about five seconds on the tested links. The role of the startup request's B03–B07 is **unknown**. The bytes and validation material are private. Matching requests across two sessions on the same unit do not establish a universal request or a first-registration procedure.
+It is **likely** that the startup exchange matters for continued status delivery. Subscription alone ended after about five seconds on the tested links. The later registration trial traced the source of the reconnect field. The meaning of its individual bytes remains **unknown**.
 
 In the original trials, *read-only* describes appliance operations. Establishing the session still required descriptor writes and the startup exchange. Later [control trials](../research/navien-eqm552.md#follow-up-control-trials) were separate.
+
+### Registration and reconnect exchanges
+
+Adding a device to a list does not register it with the mat. For a new registration, the operator powered on the mat, held **Lock** and **Timer** together for two seconds, then confirmed that the Bluetooth indicator was flashing. Only an explicit registration action started the exchange. Ordinary reconnection uses the saved record and does not require this step.
+
+The following offsets are decimal and zero-based. Each a802 message uses the [20-byte frame and checksum](#status-frame-and-checksum). The table identifies message types and field positions only. No registration values or complete startup messages are published.
+
+| Phase | Observed a802 format | Independent client checks |
+| --- | --- | --- |
+| Register | Request with no saved field. Reply type B01–B02 = `F1 01` carries six bytes at B03–B08. | Require successful write completion and a valid registration reply in either order. Wait for a valid a801 reporting ON and sufficient water. |
+| Connect on the same link | The next request carries those six bytes at B02–B07 in the same order. The expected connection reply has B01–B02 = `F1 02`. | Check the reply and write completion again. Require a new a801 reporting ON, sufficient water and both current temperatures before saving the record for this mat. |
+| Reconnect after restart | Use the stored field in the connection request. Skip the registration exchange. | Require the expected reply, write completion and fresh status. A normal OFF report is valid here. |
+
+The earlier five-byte observation at request B03–B07 covered only part of this six-byte transfer. Keep the entire field private and scoped to the selected mat. Status can arrive during registration. An early status cannot confirm the next exchange. A registration-shaped reply during an ordinary connection cannot establish the physical mode of the mat. The client stops, preserves its previous record and asks the operator to check the indicator. It never silently replaces the record or starts registration on failure. See [hardware evidence and limits](../research/navien-eqm552.md#registration-and-reconnection).
 
 ## Status frame and checksum
 
@@ -45,6 +59,17 @@ Offsets B00–B19 are **decimal**, starting at the first byte of the characteris
 | B19 | Low byte of the sum above | Verified |
 
 In the displayed range, each temperature byte represents whole degrees Celsius. Decode power and water first. For normal ON with sufficient water, use B05 to decide whether to display a setpoint or standby for each zone. Ordinary OFF without a schedule clears B10 and B11 to zero. A scheduled start reuses these fields. A warning can repurpose these fields. In both cases, suppress the setpoints. The app did not establish that sensor readings remain live while off or in standby. Invalidate the displayed status on a bad frame, loss of notifications or disconnection.
+
+### Status freshness and command confirmation
+
+BluePanel v0.2.3 applies these local safeguards. The timings below are implementation choices. See the [two-phone comparison](../research/navien-eqm552.md#status-timing-on-two-phones).
+
+| Check | Client behavior |
+| --- | --- |
+| Control availability | Require three consecutive eligible reports with the same control state. A gap up to 2,500 ms preserves the count. A longer gap clears it even during silence. Low water, a warning, an invalid or unsupported state, or disconnection blocks control immediately. |
+| At the time of a tap | Recheck the requested action and current state. If the latest report is older than 1,000 ms, discard the tap without sending or queuing a command. A fresh report can make the action available again. |
+| After a control write | Require write success and two consistent a801 reports matching the expected outcome within four seconds. A failed or unconfirmed command leaves the session read-only. No automatic retry. |
+| Loss of status | The driver ends the session after four seconds without status. This is separate from the controller's link supervision timeout. |
 
 ### Synthetic decoder example
 

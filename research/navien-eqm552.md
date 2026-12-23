@@ -1,6 +1,6 @@
 # Navien Mate EQM552 verification notes
 
-The [protocol document](../protocols/navien-eqm552.md) describes the GATT path and status fields. This record separates manufacturer-app observations from independent-client results. The initial observations on 2026-12-19 and subsequent control trials cover the same previously registered dual-zone unit.
+The [protocol document](../protocols/navien-eqm552.md) describes the GATT path and status fields. This record separates manufacturer-app observations from independent-client results. The original observations on 2026-12-19, control trials and 2026-12-23 registration and timing checks cover the same dual-zone unit. The mat had previously been registered in the manufacturer's app.
 
 ## Model verification
 
@@ -8,12 +8,25 @@ The [protocol document](../protocols/navien-eqm552.md) describes the GATT path a
 | --- | --- | --- |
 | Manufacturer's app | Status during refill, left/right temperatures and setpoints, individual standby, overall power, right standby restoration, panel lock and short timer and sleep trials | Other firmware, cold start after mains removal, left standby restoration and timer expiry |
 | Independent Android client | Startup, sustained status reception, power changes, individual temperature and standby changes, panel lock and short sleep, scheduled start and shutdown trials | Long runs, expiry and compatibility with other units |
+| BluePanel v0.2.3 development trials | Fileless registration and reconnect after process restart on a Galaxy Z Flip3. The operator also reported a successful reconnect on that phone after registering the same mat on a Galaxy S22 Ultra. | Factory-new mat, other units, registration slot limits and repeated registration across phones |
 
 **Verified** refers to direct observations on this unit. **Likely** indicates an interpretation supported by multiple observations. **Hypothesis** marks a possible explanation. **Unknown** marks a question the available tests cannot resolve.
 
+## Registration and reconnection
+
+During registration with the manufacturer's app on the Flip3, six consecutive bytes from the mat's a802 reply matched the corresponding field of the app's next request. The [exchange sequence](../protocols/navien-eqm552.md#registration-and-reconnect-exchanges) documents the offsets. This observation does not establish how the mat generates the field, whether it authenticates the phone or how many registrations it can retain.
+
+| Evidence | Result | Limit |
+| --- | --- | --- |
+| Galaxy Z Flip3, separate R8-optimized test app | Starting with an empty list and no imported file, the client discovered the mat, registered in panel registration mode and displayed status. After the operator switched the mat off, it reported OFF, sufficient water and 24/24 °C. After process restart, reconnection showed OFF, sufficient water and 25/24 °C. | These were current temperature readings. OFF does not reveal the saved heating targets. |
+| Same reconnect session | Link parameters changed around 31 s. Android reported status `0x08` at 50.112 s. The operator then reconnected and turned the mat on manually. The app showed ON and targets of 30/30 °C. | Startup succeeded before the timeout. The subsequent ON was a separate user action. |
+| Galaxy S22 Ultra, saved connection information | An ordinary connection received a registration-shaped reply with a different field. The client stopped. The operator later reported that the Flip3 still connected after a new S22 registration. | The reply alone cannot identify the panel mode. One successful reconnect does not prove that another registration always preserves older records. |
+
+**Client policy and automated tests.** A normal disconnect keeps the saved record. Explicit re-registration keeps it until the replacement passes the second exchange and fresh status checks. Deleting the mat in the final v0.2.3 flow removes that mat's local connection information. Restoring the card restores its name and list entry only. Adding it again requires explicit registration. The final delete and re-add path was covered by automated tests only. The client retains support for previously imported signed records. An in-place upgrade with such a record remains unverified.
+
 ## Connection trials
 
-The manufacturer's app was closed during independent trials. The Android device reported no BLE bond. The manufacturer-app registration was retained. These are separate observations and do not establish the requirements for a new unit.
+The manufacturer's app was closed during the initial independent trials. The Android device reported no BLE bond. The manufacturer-app registration was retained. These are separate observations and do not establish the requirements for a new unit.
 
 | Trial | Result |
 | --- | --- |
@@ -22,7 +35,7 @@ The manufacturer's app was closed during independent trials. The Android device 
 | Both subscriptions and startup exchange | 28 valid notifications. The link ended after about 31.8 s with supervision timeout `0x08`. |
 | Same exchange with Android HIGH priority requested | 61 of 61 notifications passed length and checksum checks. The first and last were about 61.1 s apart. The client ended the link after about 65 s. |
 
-An earlier `0x3E` failure occurred before ATT traffic and cannot test the need for startup. In two successful manufacturer-app connections, the two requests matched each other and the two responses matched each other. The role of the repeated five-byte request field remains **unknown**. Session initialization is **likely**. Device identification, registration and authentication have not been distinguished.
+An earlier `0x3E` failure occurred before ATT traffic and cannot test the need for startup. In two successful manufacturer-app connections, the two requests matched each other and the two responses matched each other. The [later registration comparison](#registration-and-reconnection) explains where the repeated request field came from. Its security role remains **unknown**.
 
 ### Link parameters
 
@@ -32,6 +45,35 @@ An earlier `0x3E` failure occurred before ATT traffic and cannot test the need f
 | With a HIGH request | 15 ms | 12.5 ms | 0 → 4 | 5000 → 150 ms |
 
 In the HIGH trial, the interval first moved from 45 ms to 7.5 ms and then to 15 ms. Both trials accepted the peripheral's update at about 31 s. In the first trial the timeout followed the update by about 151 ms. The second trial continued under the same final parameters. A benefit from the earlier interval is a **hypothesis**. One trial per condition cannot establish causation or long-term reliability.
+
+### Priority and link duration on 2026-12-23
+
+The independent diagnostic runs used the same saved connection data. The first pair compared requesting HIGH with omitting it. The second pair compared timing and request count. Each row is a separate run.
+
+| Client and priority request | Link duration | Valid a801 reports | End of observation |
+| --- | ---: | ---: | --- |
+| Diagnostic, no HIGH | 31.471 s | 27 | Timeout `0x08` |
+| Diagnostic, HIGH at connection | 31.210 s | 29 | Timeout `0x08` |
+| Diagnostic, HIGH once at connection in the later pair | 187.351 s | 180 | Planned stop |
+| Diagnostic, HIGH twice during subscription | 187.659 s | 180 | Planned stop |
+| Manufacturer app, registration through status display | 263.598 s | 256 | Phone requested disconnect, local termination `0x16` |
+
+All four diagnostic links switched to a 12.5 ms interval, latency 4 and 150 ms supervision timeout near 31 s. The first pair timed out about 148 ms after the controller update. Both later links continued for over three minutes. These runs do not isolate HIGH timing, request count or the parameter change as the cause. The manufacturer's registration session involved multiple parameter updates and was not a controlled repeat of the diagnostic runs.
+
+### Status timing on two phones
+
+These OFF observations preceded the v0.2.3 freshness change. Both phones remained connected through the parameter update near 31 s. Both sessions ended with a host disconnect followed by local termination `0x16`. No power or temperature commands were sent.
+
+| Phone and client | Link duration | Valid OFF reports | Gaps over 1,500 ms | Longest gap |
+| --- | ---: | ---: | ---: | ---: |
+| Galaxy Z Flip3, independent test build | 317.689 s | 307 | 6 | 2,026 ms |
+| Galaxy S22 Ultra, v0.2.2 | 317.332 s | 307 | 6 | 2,004 ms |
+
+The S22 screen samples caught two brief periods with the power button disabled, followed by recovery on the same link. The Flip3 screen samples did not capture such a transition. A gap between status notifications does not establish a radio disconnect.
+
+**Offline replay.** A synthetic, unchanged OFF state was fed to the control logic at the measured arrival times. On each phone the first long gap came before initial enablement. The previous 1,500 ms rule reset control availability five more times per trace. The v0.2.3 Release module with the [2,500 ms rule](../protocols/navien-eqm552.md#status-freshness-and-command-confirmation) had zero such resets after initial enablement. The separate 1,000 ms check still applies at write time. This replay tests timing only. The two five-minute runs have not been repeated on hardware with the final build.
+
+Automated tests also cover two-second intervals during ON and OFF, rejection of a tap based on stale status, control expiry during silence, immediate blocking on unsafe reports and recovery after three eligible reports. The disconnected session rejects late notifications.
 
 ## Status and display comparisons
 
@@ -71,6 +113,8 @@ This separate trial compared the app display with received status. It did not ca
 All 187 status frames in the trial passed checksum validation. Starting with the first ON notification after restart, all 25 ON frames retained right standby and both numeric targets. The app showed the same standby state. The trial ended with overall power OFF.
 
 ## Follow-up control trials
+
+These earlier control results predate the v0.2.3 registration changes.
 
 - **Later Android release build.** Two connections ended with controller timeout 0x08 at 31.205 and 31.195 seconds despite HIGH priority requests. In both, the interval remained at 12.5 ms, latency changed from 0 to 4 and supervision timeout from 5000 to 150 ms. The disconnect followed 161 and 158 ms later. A third link stayed connected for at least 87 seconds with the same final parameters and the phone reported near the mat. Another GATT client was registered during all three sessions. Distance and radio conditions were not controlled. Causation remains unknown.
 - **Verified on one unit.** The independent diagnostic client switched power off and on in separate supervised runs. The operator confirmed the physical transitions. All eight zone changes succeeded in one connection. Each side went from 28 to 29 °C and back, then entered and left standby in a separate pair of steps. The opposite side stayed at 28 °C. GATT callbacks arrived in 19–75 ms, the first matching status in 80–940 ms and the second in 1,072–1,939 ms. These are observed delays on this unit.
